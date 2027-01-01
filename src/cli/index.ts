@@ -590,7 +590,6 @@ function sourceDetails(source: any, includeUrl = true) {
 
 function appendHumanVerifyResult(lines: string[], result: any, index?: number, color = false, verbose = false) {
   if (result?.claim) lines.push(index === undefined ? `Claim: ${result.claim}` : `Claim ${index + 1}: ${result.claim}`);
-  if(result?.interpretation?.subject)lines.push('Interpreted as: '+result.interpretation.subject);
   if(Number.isInteger(result?.sourceCount))lines.push('Reviewed: '+result.sourceCount+' sources, '+(result.sources?.length||0)+' cited');
   if(result?.extraction_warning)lines.push('Review required: '+result.extraction_warning);
   if (result?.verdictId) {

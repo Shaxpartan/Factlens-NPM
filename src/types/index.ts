@@ -122,7 +122,6 @@ export type VerifyResult = {
   sources?: VerifySource[];
   reviewedSources?: VerifySource[];
   sourceCount?: number;
-  interpretation?: {original: string; subject: string; claim: string; matching_domains: number};
   extraction_warning?: string;
   visibleText?: string;
   [key: string]: unknown;

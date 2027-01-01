@@ -1,3 +1,7 @@
+## 6.9.1
+
+- Keep the supplied name and case in the CLI. Remove alternate name suggestions from verification results.
+
 ## 6.9.0
 
 - Support verification settings, conditional name readings, reviewed sources and longer running requests.
