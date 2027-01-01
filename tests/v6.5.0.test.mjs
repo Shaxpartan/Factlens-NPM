@@ -125,12 +125,13 @@ test('CLI forwards advanced Verify inputs and supports request verdict colors', 
       return Response.json({ verdictId: body.verdicts[0].id, verdictColor: body.verdicts[0].color, sources: [] });
     });
     assert.equal(await runCli([
-      'verify', 'Claim', '--instructions', 'Be precise.', '--search-query', 'custom query', '--results-per-search', '7',
+      'verify', 'Claim', '--instructions', 'Be precise.', '--search-query', 'custom query', '--results-per-search', '20', '--search-language','zh','--focus','news','--output-token-limit','12000',
       '--trusted-domains', 'reuters.com', '--no-blocked-domains', '--verdicts-file', verdicts, '--json',
     ], h.deps), 0);
     assert.equal(body.instructions, 'Be precise.');
     assert.equal(body.search_query, 'custom query');
-    assert.equal(body.results_per_search, 7);
+    assert.equal(body.results_per_search, 20);
+    assert.equal(body.search_language,'zh');assert.equal(body.focus,'news');assert.equal(body.output_token_limit,12000);
     assert.deepEqual(body.trusted_domains, ['reuters.com']);
     assert.deepEqual(body.blocked_domains, []);
     assert.equal(body.verdicts[0].color, '#abcdef');

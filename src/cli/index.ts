@@ -258,8 +258,35 @@ async function verifyCommand(client: FactLens, positionals: string[], flags: Fla
   if (flagBoolean(flags, "no-blocked-domains") && flags.has("blocked-domains")) throw usageError("Use either --blocked-domains or --no-blocked-domains, not both.");
   const instructions = flagString(flags, "instructions");
   const searchQuery = flagString(flags, "search-query");
+  const searchSettings: Partial<VerifyInput> = {};
+  const outputLimit=flagNumber(flags,'output-token-limit');
+  if(outputLimit!==undefined){
+    if(!Number.isInteger(outputLimit)||outputLimit<256||outputLimit>33000)throw usageError('--output-token-limit requires 256 to 33000 tokens');
+    searchSettings.output_token_limit=outputLimit;
+  }
+  for(const [key,choices] of Object.entries({
+    focus:['news','general','company','people','creators'],
+    'search-depth':['lite','fast','deep'],
+    'time-range':['hour','day','week','month','year'],
+    'safe-search':['off','moderate','strict']
+  })){
+    const value=flagString(flags,key);
+    if(!value) continue;
+    if(!choices.includes(value))throw usageError('--'+key+' accepts '+choices.join(', '));
+    Object.assign(searchSettings,{[key.replace('-','_')]:value});
+  }
+  for(const field of ['search-country','search-language']){
+    const value=flagString(flags,field);
+    if(!value) continue;
+    if(!/^[a-z]{2}$/i.test(value))throw usageError('--'+field+' requires a two-letter code');
+    Object.assign(searchSettings,{[field.replace('-','_')]:value});
+  }
+  if(flags.has('include-domains'))searchSettings.include_domains=domainListFlag(flags,'include-domains');
+  if(flags.has('full-content'))searchSettings.full_content=flagBoolean(flags,'full-content');
+  if(flagBoolean(flags,'single-claim'))searchSettings.single_claim=true;
+  if(flagBoolean(flags,'editorial'))searchSettings.editorial=true;
   const resultsPerSearch = flagNumber(flags, "results-per-search");
-  if (resultsPerSearch !== undefined && (resultsPerSearch < 1 || !Number.isInteger(resultsPerSearch) || resultsPerSearch > 100)) throw usageError("--results-per-search must be an integer between 1 and 100.");
+  if (resultsPerSearch !== undefined && (resultsPerSearch < 10 || !Number.isInteger(resultsPerSearch) || resultsPerSearch > 100)) throw usageError("--results-per-search must be an integer between 10 and 100.");
   const verdicts = await verdictsFromFile(flagString(flags, "verdicts-file"));
   const speaker = clean(flagString(flags, "speaker"));
   const language = flagString(flags, "language") || "auto";
@@ -270,6 +297,7 @@ async function verifyCommand(client: FactLens, positionals: string[], flags: Fla
   const revision = revisionFile ? await jsonFile(revisionFile) : undefined;
   if (revisionFile && (!Array.isArray(revision?.revisions) || !revision?.as_of || image || audio || audioUrl)) throw usageError("--revision-file requires a text claim and a JSON object with as_of and revisions.");
   const common = {
+    ...searchSettings,
     ...(source ? {source_url:source} : {}),
     ...(revision ? {revision_check:revision} : {}),
     ...(trustedOverride === undefined ? {} : { trusted_domains: trustedOverride }),
@@ -562,6 +590,9 @@ function sourceDetails(source: any, includeUrl = true) {
 
 function appendHumanVerifyResult(lines: string[], result: any, index?: number, color = false, verbose = false) {
   if (result?.claim) lines.push(index === undefined ? `Claim: ${result.claim}` : `Claim ${index + 1}: ${result.claim}`);
+  if(result?.interpretation?.subject)lines.push('Interpreted as: '+result.interpretation.subject);
+  if(Number.isInteger(result?.sourceCount))lines.push('Reviewed: '+result.sourceCount+' sources, '+(result.sources?.length||0)+' cited');
+  if(result?.extraction_warning)lines.push('Review required: '+result.extraction_warning);
   if (result?.verdictId) {
     const id = String(result.verdictId);
     const colored = colorizeHex(id, result.verdictColor, color);
@@ -722,7 +753,7 @@ function requireConfirmation(flags: Flags, action: string) {
 function parseArgs(argv: string[]) {
   const positionals: string[] = [];
   const flags: Flags = new Map();
-  const booleanFlags = new Set(["json", "account", "yes", "help", "version", "no-trusted-domains", "no-blocked-domains", "quiet", "verbose", "trace"]);
+  const booleanFlags = new Set(["full-content","single-claim","editorial","json", "account", "yes", "help", "version", "no-trusted-domains", "no-blocked-domains", "quiet", "verbose", "trace"]);
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] ?? "";
     if (!token.startsWith("--")) {
@@ -869,7 +900,7 @@ async function readSecret(prompt: string, input: NodeJS.ReadStream, output: Node
 }
 
 function helpText() {
-  return `FactLens CLI ${SDK_VERSION}\n\nUsage:\n  factlens configure [--api-key KEY] [--developer-token TOKEN]\n  factlens config show|clear\n  factlens doctor\n  factlens verify <claim> [--trusted-domains a.com,b.com] [--blocked-domains c.com] [--json]\n  factlens verify --file claim.txt\n  factlens verify --image image.png [--claim "Optional claim"]\n  factlens verify --audio recording.mp3 [--claim "Optional claim"] [--speaker "Name"]\n  factlens verify --audio-url https://example.com/audio.mp3\n  factlens verify --transcript "Transcript text"\n  factlens verify --transcript-file transcript.txt\n  factlens list\n  factlens kill <job-id|all>\n  factlens usage [--account] [--project ID]\n  factlens account\n  factlens projects list\n  factlens projects create <name>\n  factlens projects update <project-id> <name>\n  factlens projects delete <project-id> --yes\n  factlens projects select <project-id>\n  factlens keys list [--project ID]\n  factlens keys create <label> [--project ID]\n  factlens keys revoke <key-id> [--project ID] --yes\n  factlens keys customization get <key-id> [--project ID]\n  factlens keys customization preferences <key-id> [--trusted-domains LIST] [--blocked-domains LIST]\n  factlens keys customization prompt save <key-id> --mode MODE --stage STAGE --instruction-file FILE [--input-budget 8000]\n  factlens keys customization prompt reset <key-id> --mode MODE --stage STAGE\n  factlens keys customization verdicts save <key-id> --file verdicts.json\n  factlens keys customization verdicts reset <key-id> --yes\n  factlens logs [--project ID] [--limit N] [--endpoint verify] [--status success|failed]\n  factlens request <request-id>\n\nSource preferences:\n  --trusted-domains LIST  Prioritize matching domains for this verification\n  --blocked-domains LIST  Exclude matching domains for this verification\n  --speaker NAME          Preserve speaker attribution for audio or transcript claims\n  --instructions TEXT       Request-scoped verification instruction\n  --source-url URL          Exclude the original page from evidence\n  --revision-file FILE      Compare supplied revisions at a timestamp\n  --search-query TEXT       Override the evidence search query\n  --results-per-search N    Search result count (1-50)\n  --verdicts-file FILE      Request-scoped verdict array, including optional colors\n  --no-trusted-domains      Override saved trusted domains with an empty list\n  --no-blocked-domains      Override saved blocked domains with an empty list\n\nLocal jobs:\n  factlens list           Show active local verification jobs and concurrency\n  factlens kill ID        Stop one local job by request ID prefix\n  factlens kill all       Stop every active local FactLens job\n\nRequest options:\n  --timeout MS          Total client timeout in milliseconds\n  --timeout-seconds SEC  Total client timeout in seconds\n  --time-unit auto|ms|s Display timing units\n  --retries N           Automatic retries (0-5)\n  --quiet               Print only verdict IDs\n  --verbose             Show full source URLs and runtime breakdown\n  --trace               Full safe transport/runtime trace\n  --request-id UUID  Explicit idempotency/request ID\n  --json             Machine-readable output\n\nCredentials:\n  FACTLENS_API_KEY             Project key for Verify and runtime Usage\n  FACTLENS_DEVELOPER_TOKEN     Developer token for account management\n\nGet credentials: ${DASHBOARD}\n`;
+  return `FactLens CLI ${SDK_VERSION}\n\nUsage:\n  factlens configure [--api-key KEY] [--developer-token TOKEN]\n  factlens config show|clear\n  factlens doctor\n  factlens verify <claim> [--trusted-domains a.com,b.com] [--blocked-domains c.com] [--json]\n  factlens verify --file claim.txt\n  factlens verify --image image.png [--claim "Optional claim"]\n  factlens verify --audio recording.mp3 [--claim "Optional claim"] [--speaker "Name"]\n  factlens verify --audio-url https://example.com/audio.mp3\n  factlens verify --transcript "Transcript text"\n  factlens verify --transcript-file transcript.txt\n  factlens list\n  factlens kill <job-id|all>\n  factlens usage [--account] [--project ID]\n  factlens account\n  factlens projects list\n  factlens projects create <name>\n  factlens projects update <project-id> <name>\n  factlens projects delete <project-id> --yes\n  factlens projects select <project-id>\n  factlens keys list [--project ID]\n  factlens keys create <label> [--project ID]\n  factlens keys revoke <key-id> [--project ID] --yes\n  factlens keys customization get <key-id> [--project ID]\n  factlens keys customization preferences <key-id> [--trusted-domains LIST] [--blocked-domains LIST]\n  factlens keys customization prompt save <key-id> --mode MODE --stage STAGE --instruction-file FILE [--input-budget 8000]\n  factlens keys customization prompt reset <key-id> --mode MODE --stage STAGE\n  factlens keys customization verdicts save <key-id> --file verdicts.json\n  factlens keys customization verdicts reset <key-id> --yes\n  factlens logs [--project ID] [--limit N] [--endpoint verify] [--status success|failed]\n  factlens request <request-id>\n\nSource preferences:\n  --trusted-domains LIST  Prioritize matching domains for this verification\n  --blocked-domains LIST  Exclude matching domains for this verification\n  --speaker NAME          Preserve speaker attribution for audio or transcript claims\n  --instructions TEXT       Request-scoped verification instruction\n  --source-url URL          Exclude the original page from evidence\n  --revision-file FILE      Compare supplied revisions at a timestamp\n  --search-query TEXT       Override the evidence search query\n  --results-per-search N    Search result count (10-100)\n  --single-claim            Verify a single statement without splitting it\n  --editorial               Request editorial evidence fields\n  --output-token-limit N    Output ceiling (256-33000)\n  --search-depth LEVEL      lite, fast or deep\n  --search-country CODE     Two-letter country code\n  --search-language CODE    Two-letter language code\n  --focus TYPE              general, news, company, people or creators\n  --time-range PERIOD       hour, day, week, month or year\n  --safe-search LEVEL       off, moderate or strict\n  --include-domains LIST    Only search these comma-separated hosts\n  --full-content            Request full pages when available\n  --verdicts-file FILE      Request-scoped verdict array, including optional colors\n  --no-trusted-domains      Override saved trusted domains with an empty list\n  --no-blocked-domains      Override saved blocked domains with an empty list\n\nLocal jobs:\n  factlens list           Show active local verification jobs and concurrency\n  factlens kill ID        Stop one local job by request ID prefix\n  factlens kill all       Stop every active local FactLens job\n\nRequest options:\n  --timeout MS          Total client timeout in milliseconds\n  --timeout-seconds SEC  Total client timeout in seconds\n  --time-unit auto|ms|s Display timing units\n  --retries N           Automatic retries (0-5)\n  --quiet               Print only verdict IDs\n  --verbose             Show full source URLs and runtime breakdown\n  --trace               Full safe transport/runtime trace\n  --request-id UUID  Explicit idempotency/request ID\n  --json             Machine-readable output\n\nCredentials:\n  FACTLENS_API_KEY             Project key for Verify and runtime Usage\n  FACTLENS_DEVELOPER_TOKEN     Developer token for account management\n\nGet credentials: ${DASHBOARD}\n`;
 }
 
 const invokedPath = process.argv[1] || "";

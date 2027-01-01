@@ -505,4 +505,12 @@ Use factlens verify "The river rose by one metre" --source-url https://example.o
 
 ### Search depth
 
-Use `--results-per-search 20` or `results_per_search: 20` to request up to 20 results per query. The supported range is 1 to 100 and the default is 10. Unavailable, repeated and excluded sources can reduce the final citation count.
+Use `--results-per-search 20` or `results_per_search: 20` to request up to 20 results per query. The supported range is 10 to 100 and the default is 10. Unavailable, repeated and excluded sources can reduce the final citation count.
+
+## Evidence and search defaults
+
+For paid or approved API access, try the following command.
+
+    factlens verify "The Moon is moving away from Earth" --single-claim --results-per-search 20 --search-language en --output-token-limit 10000 --verbose
+
+Use --focus news, --time-range week, --safe-search strict, --search-country US, --include-domains nasa.gov,esa.int or --full-content as needed. A count is a ceiling. The JSON field reviewedSources contains the reviewed URLs. Only selected citations appear in sources. Check interpretation before attributing a verdict to a person and inspect failed_claims and extraction_warning before using a long response. The default token limit is 10,000. Paid and approved accounts can request up to 33,000 tokens.

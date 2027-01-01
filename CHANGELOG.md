@@ -1,3 +1,7 @@
+## 6.9.0
+
+- Support verification settings, conditional name readings, reviewed sources and longer running requests.
+
 ## 6.8.0
 
 Added origin exclusion, timestamped revision comparisons, clear empty results and a terminal usage summary. JSON and quiet output remain scriptable.

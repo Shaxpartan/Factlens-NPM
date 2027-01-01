@@ -5,10 +5,10 @@ import { buildResponseMeta } from "./runtime/response-meta.js";
 import type { DetailedResponse } from "./runtime/response-meta.js";
 import type { RequestOptions, VerifyProgress } from "./types/index.js";
 
-export const SDK_VERSION = "6.8.0";
+export const SDK_VERSION = "6.9.0";
 export const FACTLENS_DASHBOARD_URL = "https://api.factlens.pro/dashboard";
 
-const RUNTIME_VERIFY_RECONNECT_WINDOW_MS = 23_000;
+const RUNTIME_VERIFY_RECONNECT_WINDOW_MS = 135_000;
 
 type AuthKind = "runtime" | "management";
 type TransportConfig = {
