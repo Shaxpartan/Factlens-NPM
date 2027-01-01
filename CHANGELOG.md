@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented here.
 
+## 6.10.0
+
+- Follow queued verification receipts with authenticated status checks. Use the queued request option to opt in before an expected burst.
+
 ## 6.9.2
 
 - Refresh the README and API guides for the existing 6.9.x verification contract, including evidence review, search settings, editorial output, exact names, revision comparisons, media limits, and safe request recovery.

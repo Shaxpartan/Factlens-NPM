@@ -21,7 +21,7 @@ test("verify sends the project key, SDK metadata, JSON body, and one UUID reques
   assert.equal(request.init.method, "POST");
   assert.equal(headers.get("authorization"), "Bearer fl_live_project");
   assert.equal(headers.get("x-factlens-sdk"), "node");
-  assert.equal(headers.get("x-factlens-sdk-version"), "6.9.2");
+  assert.equal(headers.get("x-factlens-sdk-version"), "6.10.0");
   assert.match(headers.get("x-request-id"), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.deepEqual(JSON.parse(request.init.body), { mode: "text", claim: "The sky is blue." });
   assert.equal(result.verdictId, "TRUE");
@@ -187,4 +187,36 @@ test("runtime usage uses the documented GET route", async () => {
   const usage = await client.usage.get();
   assert.equal(usage.requests_used_total, 1);
   assert.deepEqual(routes, [{ url: "/v1/usage", method: "GET" }]);
+});
+
+test('verification follows queue receipts on the same origin without resending the input',async()=>{
+  let requests=[];
+  const client=new FactLens({apiKey:'fl_live_project',baseUrl:'https://example.test',fetch:async(url,init)=>{
+    requests.push([String(url),init]);
+    const id=new Headers(init.headers).get('x-request-id');
+    return requests.length===1 ? Response.json({request_id:id,state:'queued'}, {status:202,headers:{'Retry-After':'0',Location:'https://wrong.test/'}}) :
+      Response.json({request_id:id,verdictId:'TRUE'});
+  }});
+  const result=await client.verify({mode:'text',claim:'Test claim'},{queued:true});
+  assert.equal(result.verdictId,'TRUE');
+  assert.equal(requests.length,2);
+  const h=new Headers(requests[0][1].headers);
+  assert.equal(h.get('prefer'),'respond-async');
+  assert.equal(requests[1][0],'https://example.test/v1/jobs/'+h.get('x-request-id'));
+  assert.equal(requests[1][1].method,'GET');
+  assert.equal(requests[1][1].body,undefined);
+});
+
+test('status throttling retries the receipt without sending the original claim again',async()=>{
+  const methods=[];
+  const client=new FactLens({apiKey:'fl_live_project',baseUrl:'https://example.test',fetch:async(url,init)=>{
+    methods.push(init.method);
+    const id=new Headers(init.headers).get('x-request-id');
+    if(methods.length===1)return Response.json({request_id:id,state:'queued'},{status:202,headers:{'retry-after':'0'}});
+    if(methods.length===2)return Response.json({error:'PREAUTH_RATE_LIMITED'},{status:429,headers:{'retry-after':'0'}});
+    return Response.json({request_id:id,verdictId:'TRUE'});
+  }});
+  const result=await client.verify({mode:'text',claim:'Test claim'},{queued:true});
+  assert.equal(result.verdictId,'TRUE');
+  assert.deepEqual(methods,['POST','GET','GET']);
 });

@@ -116,3 +116,7 @@ factlens usage
 ```
 
 REST uses `POST /v1/verify` and `GET /v1/usage`.
+
+## Bursts and long-running checks
+
+Pass `{ queued: true, timeoutSeconds: 600 }` as the second argument to `client.verify` to request a queued check. The SDK also follows automatic HTTP 202 receipts on the same API origin using your original key. Stopping a local wait does not cancel the job. Save the request ID to resume with `GET /v1/jobs/{id}`. Finished jobs remain available for 24 hours. Account quotas and per-minute limits still apply.

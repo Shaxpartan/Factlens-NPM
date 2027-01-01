@@ -5,7 +5,7 @@ import { buildResponseMeta } from "./runtime/response-meta.js";
 import type { DetailedResponse } from "./runtime/response-meta.js";
 import type { RequestOptions, VerifyProgress } from "./types/index.js";
 
-export const SDK_VERSION = "6.9.2";
+export const SDK_VERSION = "6.10.0";
 export const FACTLENS_DASHBOARD_URL = "https://api.factlens.pro/dashboard";
 
 const RUNTIME_VERIFY_RECONNECT_WINDOW_MS = 135_000;
@@ -89,6 +89,7 @@ export class HttpTransport {
     const reconnectRetries = reconnectVerify ? boundedInteger(options.maxRetries, 1, 0, 5) : 0;
     let attempt = 0;
     let pollCount = 0;
+    let jobPath: string | undefined;
     let progressState: VerifyProgress["state"] | undefined;
     let phaseStartedAt = startedAt;
 
@@ -145,16 +146,17 @@ export class HttpTransport {
         "X-FactLens-SDK": "node",
         "X-FactLens-SDK-Version": SDK_VERSION,
       });
-      if (request.body !== undefined) headers.set("Content-Type", "application/json");
+      if (!jobPath && request.body !== undefined) headers.set("Content-Type", "application/json");
+      if (!jobPath && path === "/v1/verify" && options.queued) headers.set("Prefer", "respond-async");
       if (requestId) headers.set("X-Request-ID", requestId);
 
       let response: Response;
       progress(attempt > 0 ? "retrying" : "sending");
       try {
-        response = await this.fetch(`${baseUrl}${path}`, {
-          method: request.method,
+        response = await this.fetch(`${baseUrl}${jobPath ?? path}`, {
+          method: jobPath ? "GET" : request.method,
           headers,
-          ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+          ...(jobPath || request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
           signal: controller.signal,
         });
       } catch (cause) {
@@ -204,6 +206,24 @@ export class HttpTransport {
         || response.headers.get("x-factlens-request-id")
         || requestId;
 
+      if (response.status === 202 && path === "/v1/verify" && request.auth === "runtime") {
+        // Never send the bearer token to an arbitrary Location supplied by a response.
+        if (!bodyRequestId || !uuidPattern.test(bodyRequestId) ||
+            (requestId && bodyRequestId.toLowerCase() !== requestId.toLowerCase())) {
+          throw new FactLensError("Unexpected verification receipt.", {
+            status: 202, code: "INVALID_JOB_RECEIPT", requestId, retryable: false,
+          });
+        }
+        jobPath = "/v1/jobs/" + bodyRequestId;
+        const left = deadline - monotonicNow();
+        if (left <= 0) throw timeoutError(bodyRequestId);
+        const interval = Math.max(100, retryDelay(response.headers.get("retry-after"), 0));
+        const wait = Math.min(left, interval + Math.floor(Math.random() * Math.min(interval / 5, 800)));
+        pollCount++;
+        progress("waiting", { nextPollInMs: wait });
+        await waitForJob(wait, bodyRequestId, options.signal);
+        continue;
+      }
       if (response.ok) {
         const meta = buildResponseMeta({
           headers: response.headers,
@@ -218,6 +238,21 @@ export class HttpTransport {
 
       const errorBody = isRecord(body) ? body as ErrorBody : {};
       const code = textValue(errorBody.error) || `HTTP_${response.status}`;
+
+      if (jobPath && requestId && (
+        (response.status === 429 && ["RATE_LIMITED", "PREAUTH_RATE_LIMITED"].includes(code)) ||
+        (response.status === 503 && code === "QUEUE_UNAVAILABLE") ||
+        (response.status === 502 && code === "UPSTREAM_UNAVAILABLE")
+      )) {
+        // Status reads are safe to repeat. Never re-submit a completed billable request.
+        const left = deadline - monotonicNow();
+        if (left <= 0) throw timeoutError(requestId);
+        const wait = Math.min(left, Math.max(500, retryDelay(response.headers.get("retry-after"), pollCount)));
+        progress("waiting", { nextPollInMs: wait });
+        await waitForJob(wait, requestId, options.signal);
+        pollCount++;
+        continue;
+      }
 
       if (response.status === 409 && code === "REQUEST_IN_PROGRESS" && requestId) {
         const wait = retryDelay(response.headers.get("retry-after"), 0);
@@ -343,6 +378,20 @@ function retryDelay(header: string | null, attempt: number) {
 
 function backoff(attempt: number) {
   return Math.min(5_000, 250 * (2 ** attempt)) + Math.floor(Math.random() * 101);
+}
+
+function waitForJob(ms: number, requestId: string, signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
+    function abort() {
+      clearTimeout(timer);
+      reject(new FactLensError("Stopped waiting for verification. Retrieve the job with its request ID.", {
+        status: 0, code: "REQUEST_ABORTED", requestId, retryable: false,
+      }));
+    }
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 function delay(milliseconds: number) {

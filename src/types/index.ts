@@ -27,6 +27,8 @@ export type VerifyProgress = {
 };
 
 export type RequestOptions = {
+  /** Request durable verification and wait for the final response. */
+  queued?: boolean;
   signal?: AbortSignal;
   timeout?: number;
   timeoutSeconds?: number;

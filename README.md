@@ -8,7 +8,7 @@ The official Node.js, TypeScript SDK, and command-line interface for the FactLen
 
 FactLens exposes a focused runtime: **Verify**. Transcription, evidence retrieval, safety checks, and AI analysis remain internal verification stages rather than standalone provider commands.
 
-**Current package:** `6.9.2`
+**Current package:** `6.10.0`
 
 **Runtime:** Node.js 18+
 
@@ -468,6 +468,10 @@ await factlens.verify(
 `timeout` remains milliseconds. `timeoutSeconds` is the seconds alternative. Supplying both is a configuration error. Progress timing uses a monotonic clock, so wall-clock adjustments cannot make elapsed time run backward.
 
 Verify automatically receives an `X-Request-ID` when one is not supplied. Reconnection and `REQUEST_IN_PROGRESS` polling reuse it. To reconnect from a new process, supply the original UUID using `requestId` or `--request-id UUID`. A changed input or fresh check requires a new UUID. The server owns idempotency and billing.
+
+## Bursts and long-running checks
+
+Pass `{ queued: true, timeoutSeconds: 600 }` as the second argument to `client.verify` to request a queued check. The SDK also follows automatic HTTP 202 receipts on the same API origin using your original key. Stopping a local wait does not cancel the job. Save the request ID to resume with `GET /v1/jobs/{id}`. Finished jobs remain available for 24 hours. Account quotas and per-minute limits still apply.
 
 ## Time-aware corrections
 
