@@ -4,6 +4,7 @@ All notable changes to this package are documented here.
 
 ## 6.10.0
 
+- Submit, track and retrieve verification jobs, including up to 100 states per status lookup.
 - Follow queued verification receipts with authenticated status checks. Use the queued request option to opt in before an expected burst.
 
 ## 6.9.2

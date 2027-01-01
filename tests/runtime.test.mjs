@@ -220,3 +220,22 @@ test('status throttling retries the receipt without sending the original claim a
   assert.equal(result.verdictId,'TRUE');
   assert.deepEqual(methods,['POST','GET','GET']);
 });
+
+test('bulk status uses one authenticated request and job reads do not resubmit',async()=>{
+  const calls=[];
+  const client=new FactLens({apiKey:'fl_live_project',baseUrl:'https://example.test',fetch:async(url,init)=>{
+    assert.equal(new Headers(init.headers).get('authorization'),'Bearer fl_live_project');
+    calls.push([init.method,String(url)]);
+    const request_id=new Headers(init.headers).get('x-request-id');
+    if(init.method==='POST')return Response.json({request_id,state:'queued'},{status:202});
+    return Response.json({jobs:[]});
+  }});
+  const {request_id:id}=await client.jobs.submit({mode:'text',claim:'Test claim'});
+  assert.ok(id);
+  assert.throws(()=>client.jobs.status([]));
+  assert.throws(()=>client.jobs.status(Array(101).fill(id)));
+  assert.throws(()=>client.jobs.get('../usage'));
+  await client.jobs.status([id,id]);
+  await client.jobs.get(id);
+  assert.deepEqual(calls,[['POST','https://example.test/v1/jobs'],['GET','https://example.test/v1/jobs?ids='+id+','+id],['GET','https://example.test/v1/jobs/'+id]]);
+});

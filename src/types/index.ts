@@ -338,3 +338,17 @@ export type AccountUsageResponse = {
   project?: Project | null;
   project_usage?: Record<string, unknown> | null;
 };
+
+export type JobReceipt = {
+  request_id: string;
+  state: "queued" | "running";
+  queued_seconds: number;
+  status_url: string;
+};
+
+export type JobStatus = {
+  request_id: string;
+  state: "queued" | "running" | "finished" | "not_found";
+  /** HTTP status of the completed check. */
+  status?: number;
+};

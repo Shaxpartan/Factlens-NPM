@@ -1,6 +1,7 @@
 import { FactLensConfigurationError } from "./errors.js";
 import { HttpTransport } from "./http.js";
 import { AccountResource } from "./resources/account.js";
+import { JobsResource } from "./resources/jobs.js";
 import { KeysResource } from "./resources/keys.js";
 import { LogsResource } from "./resources/logs.js";
 import { ProjectsResource } from "./resources/projects.js";
@@ -25,6 +26,7 @@ export default class FactLens {
   readonly projects: ProjectsResource;
   readonly keys: KeysResource;
   readonly logs: LogsResource;
+  readonly jobs: JobsResource;
   readonly usage: UsageResource;
 
   private readonly config: NormalizedClientOptions;
@@ -63,6 +65,7 @@ export default class FactLens {
     this.account = new AccountResource(this.transport);
     this.keys = new KeysResource(this.transport, () => this.projects.selected());
     this.logs = new LogsResource(this.transport, () => this.projects.selected());
+    this.jobs = new JobsResource(this.transport);
     this.usage = new UsageResource(this.transport, () => this.projects.selected());
   }
 
