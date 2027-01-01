@@ -1,3 +1,7 @@
+## 6.8.0
+
+Added origin exclusion, timestamped revision comparisons, clear empty results and a terminal usage summary. JSON and quiet output remain scriptable.
+
 # Changelog
 
 All notable changes to this package are documented here.

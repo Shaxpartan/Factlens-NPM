@@ -259,12 +259,19 @@ async function verifyCommand(client: FactLens, positionals: string[], flags: Fla
   const instructions = flagString(flags, "instructions");
   const searchQuery = flagString(flags, "search-query");
   const resultsPerSearch = flagNumber(flags, "results-per-search");
-  if (resultsPerSearch !== undefined && (resultsPerSearch < 1 || resultsPerSearch > 50)) throw usageError("--results-per-search must be between 1 and 50.");
+  if (resultsPerSearch !== undefined && (resultsPerSearch < 1 || !Number.isInteger(resultsPerSearch) || resultsPerSearch > 100)) throw usageError("--results-per-search must be an integer between 1 and 100.");
   const verdicts = await verdictsFromFile(flagString(flags, "verdicts-file"));
   const speaker = clean(flagString(flags, "speaker"));
   const language = flagString(flags, "language") || "auto";
   const requestId = flagString(flags, "request-id") || randomUUID();
+  const source = flagString(flags, "source-url");
+  if (source && !/^https?:\/\//i.test(source)) throw usageError("--source-url requires a web address.");
+  const revisionFile = flagString(flags, "revision-file");
+  const revision = revisionFile ? await jsonFile(revisionFile) : undefined;
+  if (revisionFile && (!Array.isArray(revision?.revisions) || !revision?.as_of || image || audio || audioUrl)) throw usageError("--revision-file requires a text claim and a JSON object with as_of and revisions.");
   const common = {
+    ...(source ? {source_url:source} : {}),
+    ...(revision ? {revision_check:revision} : {}),
     ...(trustedOverride === undefined ? {} : { trusted_domains: trustedOverride }),
     ...(blockedOverride === undefined ? {} : { blocked_domains: blockedOverride }),
     ...(instructions ? { instructions } : {}),
@@ -500,13 +507,25 @@ function outputSuccess(command: string, result: any, context: CliContext) {
     } else writeJson(context.writeOut, result);
     return;
   }
+  if (command === "usage" && context.stdout.isTTY && !context.quiet) {
+    const u = result.usage ?? result;
+    if (u.free_remaining_today_requests != null) {
+      context.writeOut(["FactLens API", "Today   " + u.free_remaining_today_requests + " of " + u.free_daily_limit_requests + " free checks left",
+        "Paid    " + u.paid_balance_requests + " credits", "Rate    " + (u.rate_limit_per_minute ?? "—") + " requests/min",
+        "Usage and keys   https://api.factlens.pro/dashboard", ""].join("\n"));
+      return;
+    }
+  }
   if (command === "verify") {
+    if (context.quiet && result.comparison) { context.writeOut(result.comparison.status+"\n"); return; }
     if (context.quiet) {
       const items = Array.isArray(result?.results) && result.results.length ? result.results : [result];
       context.writeOut(`${items.map((item: any) => item?.verdictId || "").filter(Boolean).join("\n")}\n`);
       return;
     }
     context.writeOut(humanVerify(result, context.color, context.timeUnit, context.verbose, context.trace));
+    if (context.stdout.isTTY && result.usage?.free_remaining_today_requests <= 3 && !result.usage.paid_balance_requests)
+      context.writeOut("Free checks left today · " + result.usage.free_remaining_today_requests + "   Add credits at https://factlens.pro/billing?api=1\n");
     return;
   }
   if (command === "request") { context.writeOut(humanRequestDetail(result, context.color, context.timeUnit, context.verbose || context.trace)); return; }
@@ -529,6 +548,18 @@ function outputSuccess(command: string, result: any, context: CliContext) {
   context.writeOut(`${JSON.stringify(result, null, 2)}\n`);
 }
 
+function sourceDetails(source: any, includeUrl = true) {
+  const clean = (x: unknown) => String(x || "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+  return [
+    includeUrl && source.url && clean(source.url),
+    source.originalUrl && source.originalUrl !== source.url && "Original source · " + clean(source.originalUrl),
+    source.reportedDate && "Reported date · " + clean(source.reportedDate),
+    source.retrievedAt && "Retrieved · " + clean(source.retrievedAt),
+    source.received_at && "Received · " + clean(source.received_at),
+    source.publish_from && "Publication allowed from · " + clean(source.publish_from)
+  ].filter(Boolean).map(x => "   " + x);
+}
+
 function appendHumanVerifyResult(lines: string[], result: any, index?: number, color = false, verbose = false) {
   if (result?.claim) lines.push(index === undefined ? `Claim: ${result.claim}` : `Claim ${index + 1}: ${result.claim}`);
   if (result?.verdictId) {
@@ -549,6 +580,7 @@ function appendHumanVerifyResult(lines: string[], result: any, index?: number, c
         try { domain = new URL(source.url).hostname.replace(/^www\./, ""); } catch {}
         lines.push(`${sourceIndex + 1}. ${source.title || domain}${source.title ? ` — ${domain}` : ""}`);
       }
+      lines.push(...sourceDetails(source, !verbose));
     });
   }
 }
@@ -559,6 +591,12 @@ function humanRequestDetail(detail: any, color = false, timeUnit: TimeUnit = "au
   if (detail?.status || detail?.http_status) lines.push(`Status: ${detail.status || detail.http_status}`);
   if (detail?.mode) lines.push(`Mode: ${detail.mode}`);
   const responseBody = detail?.response_body && typeof detail.response_body === "object" ? detail.response_body : undefined;
+  const comparison=detail?.comparison || responseBody?.comparison;
+  if(comparison?.scope==="supplied_revisions"){
+    lines.push("Supplied revisions · "+comparison.status,"As of "+comparison.as_of);
+    const revision=comparison.source;
+    if(revision)lines.push([revision.id,revision.figure,revision.unit].join(" "),...sourceDetails(revision));
+  }
   const results = Array.isArray(detail?.results) ? detail.results : Array.isArray(responseBody?.results) ? responseBody.results : [];
   if (results.length) {
     lines.push("");
@@ -580,6 +618,11 @@ function humanRequestDetail(detail: any, color = false, timeUnit: TimeUnit = "au
 }
 
 function humanVerify(result: VerifyResponse, color = false, timeUnit: TimeUnit = "auto", verbose = false, trace = false) {
+  if (result.comparison) {
+    const {status, source, as_of} = result.comparison;
+    return ["Supplied revisions · "+status, "As of "+as_of, source ? [source.id,source.figure,source.unit].join(" ") : "No eligible source", ...(source ? sourceDetails(source) : []), result.request_id ?? "", ""].join("\n");
+  }
+  if (result.outcome === "no_claim") return "No checkable claim found. Try a specific statement with a date or figure.\n";
   const claimCount = Number(result.claim_count || (Array.isArray(result.results) ? result.results.length : result.claim ? 1 : 0));
   const lines = [colorize(`FactLens verification complete${claimCount > 1 ? ` · ${claimCount} claims` : ""}`, 1, color)];
   const results = Array.isArray(result.results) && result.results.length ? result.results : null;
@@ -826,7 +869,7 @@ async function readSecret(prompt: string, input: NodeJS.ReadStream, output: Node
 }
 
 function helpText() {
-  return `FactLens CLI ${SDK_VERSION}\n\nUsage:\n  factlens configure [--api-key KEY] [--developer-token TOKEN]\n  factlens config show|clear\n  factlens doctor\n  factlens verify <claim> [--trusted-domains a.com,b.com] [--blocked-domains c.com] [--json]\n  factlens verify --file claim.txt\n  factlens verify --image image.png [--claim "Optional claim"]\n  factlens verify --audio recording.mp3 [--claim "Optional claim"] [--speaker "Name"]\n  factlens verify --audio-url https://example.com/audio.mp3\n  factlens verify --transcript "Transcript text"\n  factlens verify --transcript-file transcript.txt\n  factlens list\n  factlens kill <job-id|all>\n  factlens usage [--account] [--project ID]\n  factlens account\n  factlens projects list\n  factlens projects create <name>\n  factlens projects update <project-id> <name>\n  factlens projects delete <project-id> --yes\n  factlens projects select <project-id>\n  factlens keys list [--project ID]\n  factlens keys create <label> [--project ID]\n  factlens keys revoke <key-id> [--project ID] --yes\n  factlens keys customization get <key-id> [--project ID]\n  factlens keys customization preferences <key-id> [--trusted-domains LIST] [--blocked-domains LIST]\n  factlens keys customization prompt save <key-id> --mode MODE --stage STAGE --instruction-file FILE [--input-budget 8000]\n  factlens keys customization prompt reset <key-id> --mode MODE --stage STAGE\n  factlens keys customization verdicts save <key-id> --file verdicts.json\n  factlens keys customization verdicts reset <key-id> --yes\n  factlens logs [--project ID] [--limit N] [--endpoint verify] [--status success|failed]\n  factlens request <request-id>\n\nSource preferences:\n  --trusted-domains LIST  Prioritize matching domains for this verification\n  --blocked-domains LIST  Exclude matching domains for this verification\n  --speaker NAME          Preserve speaker attribution for audio or transcript claims\n  --instructions TEXT       Request-scoped verification instruction\n  --search-query TEXT       Override the evidence search query\n  --results-per-search N    Search result count (1-50)\n  --verdicts-file FILE      Request-scoped verdict array, including optional colors\n  --no-trusted-domains      Override saved trusted domains with an empty list\n  --no-blocked-domains      Override saved blocked domains with an empty list\n\nLocal jobs:\n  factlens list           Show active local verification jobs and concurrency\n  factlens kill ID        Stop one local job by request ID prefix\n  factlens kill all       Stop every active local FactLens job\n\nRequest options:\n  --timeout MS          Total client timeout in milliseconds\n  --timeout-seconds SEC  Total client timeout in seconds\n  --time-unit auto|ms|s Display timing units\n  --retries N           Automatic retries (0-5)\n  --quiet               Print only verdict IDs\n  --verbose             Show full source URLs and runtime breakdown\n  --trace               Full safe transport/runtime trace\n  --request-id UUID  Explicit idempotency/request ID\n  --json             Machine-readable output\n\nCredentials:\n  FACTLENS_API_KEY             Project key for Verify and runtime Usage\n  FACTLENS_DEVELOPER_TOKEN     Developer token for account management\n\nGet credentials: ${DASHBOARD}\n`;
+  return `FactLens CLI ${SDK_VERSION}\n\nUsage:\n  factlens configure [--api-key KEY] [--developer-token TOKEN]\n  factlens config show|clear\n  factlens doctor\n  factlens verify <claim> [--trusted-domains a.com,b.com] [--blocked-domains c.com] [--json]\n  factlens verify --file claim.txt\n  factlens verify --image image.png [--claim "Optional claim"]\n  factlens verify --audio recording.mp3 [--claim "Optional claim"] [--speaker "Name"]\n  factlens verify --audio-url https://example.com/audio.mp3\n  factlens verify --transcript "Transcript text"\n  factlens verify --transcript-file transcript.txt\n  factlens list\n  factlens kill <job-id|all>\n  factlens usage [--account] [--project ID]\n  factlens account\n  factlens projects list\n  factlens projects create <name>\n  factlens projects update <project-id> <name>\n  factlens projects delete <project-id> --yes\n  factlens projects select <project-id>\n  factlens keys list [--project ID]\n  factlens keys create <label> [--project ID]\n  factlens keys revoke <key-id> [--project ID] --yes\n  factlens keys customization get <key-id> [--project ID]\n  factlens keys customization preferences <key-id> [--trusted-domains LIST] [--blocked-domains LIST]\n  factlens keys customization prompt save <key-id> --mode MODE --stage STAGE --instruction-file FILE [--input-budget 8000]\n  factlens keys customization prompt reset <key-id> --mode MODE --stage STAGE\n  factlens keys customization verdicts save <key-id> --file verdicts.json\n  factlens keys customization verdicts reset <key-id> --yes\n  factlens logs [--project ID] [--limit N] [--endpoint verify] [--status success|failed]\n  factlens request <request-id>\n\nSource preferences:\n  --trusted-domains LIST  Prioritize matching domains for this verification\n  --blocked-domains LIST  Exclude matching domains for this verification\n  --speaker NAME          Preserve speaker attribution for audio or transcript claims\n  --instructions TEXT       Request-scoped verification instruction\n  --source-url URL          Exclude the original page from evidence\n  --revision-file FILE      Compare supplied revisions at a timestamp\n  --search-query TEXT       Override the evidence search query\n  --results-per-search N    Search result count (1-50)\n  --verdicts-file FILE      Request-scoped verdict array, including optional colors\n  --no-trusted-domains      Override saved trusted domains with an empty list\n  --no-blocked-domains      Override saved blocked domains with an empty list\n\nLocal jobs:\n  factlens list           Show active local verification jobs and concurrency\n  factlens kill ID        Stop one local job by request ID prefix\n  factlens kill all       Stop every active local FactLens job\n\nRequest options:\n  --timeout MS          Total client timeout in milliseconds\n  --timeout-seconds SEC  Total client timeout in seconds\n  --time-unit auto|ms|s Display timing units\n  --retries N           Automatic retries (0-5)\n  --quiet               Print only verdict IDs\n  --verbose             Show full source URLs and runtime breakdown\n  --trace               Full safe transport/runtime trace\n  --request-id UUID  Explicit idempotency/request ID\n  --json             Machine-readable output\n\nCredentials:\n  FACTLENS_API_KEY             Project key for Verify and runtime Usage\n  FACTLENS_DEVELOPER_TOKEN     Developer token for account management\n\nGet credentials: ${DASHBOARD}\n`;
 }
 
 const invokedPath = process.argv[1] || "";

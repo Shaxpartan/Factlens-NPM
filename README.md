@@ -496,3 +496,13 @@ MIT
 ### 6.5.0 → 6.7.0
 
 No change is required for ordinary `client.verify()` callers. v6.7.0 adds `verifyDetailed()`, runtime timing metadata, conservative one-retry behavior for read-only GETs, AbortSignal support, richer safe errors, CLI `--trace`, and non-billable `factlens doctor`. Billable Verify POSTs and mutations are not automatically retried.
+
+## Evidence and corrections
+
+Use factlens verify "The river rose by one metre" --source-url https://example.org/story to exclude the original page from the evidence set. To check a figure against a supplied series, run factlens verify "Revenue was 1.208 billion" --revision-file revisions.json. Include offsets for all timestamps. The latest eligible document must have been received and cleared for publication. This compares supplied values only and does not authenticate the documents.
+
+    {"as_of":"2026-01-02T16:05:00+08:00","figure":"1.208 billion","unit":"CNY","revisions":[{"id":"rev2","received_at":"2026-01-02T16:04:55+08:00","publish_from":"2026-01-02T16:05:00+08:00","figure":"1208000000","unit":"CNY","url":"https://example.org/correction"}]}
+
+### Search depth
+
+Use `--results-per-search 20` or `results_per_search: 20` to request up to 20 results per query. The supported range is 1 to 100 and the default is 10. Unavailable, repeated and excluded sources can reduce the final citation count.

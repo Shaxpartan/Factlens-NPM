@@ -37,7 +37,7 @@ export type RequestOptions = {
 
 export type UsageSnapshot = {
   requests_charged?: number;
-  charge_source?: "free" | "paid";
+  charge_source?: "free" | "paid" | null;
   free_daily_limit_requests?: number;
   free_used_today_requests?: number;
   free_remaining_today_requests?: number;
@@ -65,7 +65,11 @@ export type VerdictInput = {
   enabled?: boolean;
 };
 
+export type SourceRevision = {id:string; url:string; received_at:string; publish_from:string; figure:string; unit:string};
+export type RevisionCheck = {as_of:string; figure:string; unit:string; revisions:SourceRevision[]};
 export type VerifyInput = {
+  source_url?: string;
+  revision_check?: RevisionCheck;
   mode: "text" | "audio_video" | "image_post";
   claim?: string;
   text?: string;
@@ -86,6 +90,11 @@ export type VerifyInput = {
 };
 
 export type VerifySource = {
+  reportedDate?: string;
+  retrievedAt?: string;
+  originalUrl?: string;
+  received_at?: string;
+  publish_from?: string;
   url: string;
   title?: string;
   [key: string]: unknown;
@@ -112,6 +121,8 @@ export type VerifyClaimFailure = {
 };
 
 export type VerifyResponse = RuntimeResponse & VerifyResult & {
+  outcome?: "no_claim" | "partial" | "completed" | "revision_comparison";
+  comparison?: Omit<RevisionCheck, "revisions"> & {scope:"supplied_revisions"; status:"MATCH"|"FIGURE"|"EARLY"|"UNIT"|"WITHDRAWN"; source:(Omit<SourceRevision,"figure">&{figure:string|null})|null};
   mode?: VerifyInput["mode"];
   transcript?: string | null;
   claim_count?: number;
