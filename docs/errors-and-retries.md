@@ -38,11 +38,11 @@ The SDK preserves `stage`, `details`, the HTTP status, and the server request ID
 
 ## Retry behavior
 
-The SDK retries only network failures, `408`, `429`, retryable `5xx`, and `409 REQUEST_IN_PROGRESS`. It does not retry ordinary authentication, validation, quota, billing, ownership, or request-ID conflict errors.
+Read-only GET requests retry eligible transient failures within a bounded budget. On the official FactLens gateway, Verify can reconnect after a transport interruption using its original request ID. `409 REQUEST_IN_PROGRESS` is polled within the timeout; failed billable POSTs and mutations are not blindly retried. Authentication, validation, quota, billing, ownership and request-ID conflict errors require caller action.
 
 `Retry-After` is honored. Otherwise the SDK uses bounded exponential backoff with jitter. Retries within one operation reuse the same UUID request ID, preventing duplicate execution.
 
-If a final internal verification-stage failure is returned and the request is refunded, begin a fresh verification attempt with a new request ID.
+After a final server-side failure, inspect the stage and usage before making a fresh check with a new request ID. When reconnecting to the same unfinished request, retain its original ID; use a new ID for changed input.
 
 ```ts
 await factlens.verify(input, {

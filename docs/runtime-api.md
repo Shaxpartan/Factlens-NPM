@@ -52,6 +52,24 @@ await factlens.verify({
 
 The first 100,000 transcript characters use the normal one credit charge. Each additional 30,000 characters or part thereof adds one credit.
 
+## Evidence and response handling
+
+For an isolated assertion, set `single_claim: true`. Longer text can yield up to 100 distinct claims. Review `results`, `failed_claims`, and `extraction_warning`; the first completed claim also appears in the top-level fields. A no-claim outcome is distinct from a verdict. Factual verdicts require at least 10 reviewed sources; `reviewedSources` describes the evidence review, while `sources` records the citations used.
+
+```ts
+const result = await factlens.verify({
+  mode: "text",
+  claim: "The Moon is moving away from Earth.",
+  single_claim: true,
+  results_per_search: 20,
+  search_depth: "deep",
+  editorial: true,
+  minimum_publishers: 2,
+});
+```
+
+Paid or approved accounts can configure per-key or request-level search settings. See [the SDK option table](../README.md#evidence-retrieval-and-editorial-review) for ranges, CLI equivalents and restrictions. Preserve exact subject spelling and case. For source exclusion and supplied revision comparisons see [Time-aware corrections](../README.md#time-aware-corrections). For the complete live HTTP contract consult [API docs](https://api.factlens.pro/docs).
+
 ## Source preferences
 
 Trusted and blocked domains can be saved as defaults for an API key in the FactLens developer dashboard. When a Verify request omits a preference list, the API uses that key's saved list. Supplying `trusted_domains` or `blocked_domains` overrides the matching saved list for that request only. In the SDK, an explicit empty array overrides the saved list with no domains for that request. Trusted domains prioritize matching evidence. Blocked domains exclude matching evidence and take precedence if a domain appears in both lists.

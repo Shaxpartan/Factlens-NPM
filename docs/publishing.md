@@ -1,15 +1,15 @@
 # Publishing
 
-The repository is prepared for the future public package `factlens`, version `1.0.0`. It is not published as part of repository setup.
+FactLens is published as [factlens on npm](https://www.npmjs.com/package/factlens).
 
 Release checklist:
 
-1. Confirm `npm view factlens` still reports that the name is available.
-2. Confirm `package.json` contains the intended release version.
+1. Confirm the intended version is not already published with `npm view factlens@<version> version`.
+2. Synchronize the package and lockfile versions, SDK version header, CLI version, README and changelog.
 3. Run `npm ci` and `npm run check`.
-4. Review the exact `npm pack --dry-run` file list.
-5. Create the protected GitHub environment named `npm`.
-6. Configure npm trusted publishing for `Shaxpartan/Factlens-NPM` and `.github/workflows/release.yml`.
-7. Run the release workflow from the verified commit.
+4. Create the npm-ready tarball with `npm pack`; review its contents and test installation from that tarball.
+5. Commit the verified source to GitHub.
 
-The workflow uses GitHub OIDC and npm provenance. Do not add a long-lived `NPM_TOKEN` to the repository.
+The existing manual GitHub release workflow uses the protected `npm` environment, npm trusted publishing, OIDC and provenance. Run it only when ready to publish. Alternatively, an authorized npm maintainer can publish the verified tarball from a machine with npm authentication, using `npm publish ./factlens-6.9.2.tgz --access public --provenance=false` if local provenance is unavailable.
+
+Never commit npm credentials. Creating a tarball or pushing source is not an npm publication.

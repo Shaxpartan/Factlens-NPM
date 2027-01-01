@@ -14,7 +14,7 @@ Paid API credits use the current FactLens API rate: **$1 funds 30 API checks**. 
 
 A paid account does not also receive the free daily pool. Reaching zero purchased requests does not convert the account back to free; the API returns `CREDITS_EXHAUSTED` until balance is added.
 
-Project keys, logs, request history, endpoint activity, and metrics remain attributed to the project that produced them.
+Project keys, logs, request history, endpoint activity, and metrics remain attributed to the project that produced them. Paid API credits are separate from FactLens Pro. Read the response usage snapshot for actual charges, including partial verification and no-claim outcomes. Runtime usage lookup itself does not consume a check. See [current API limits and billing](https://api.factlens.pro/docs#limits-billing) for the live policy.
 
 ```ts
 const runtimeUsage = await factlens.usage.get();

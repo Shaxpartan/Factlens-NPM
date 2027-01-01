@@ -1,3 +1,13 @@
+# Changelog
+
+All notable changes to this package are documented here.
+
+## 6.9.2
+
+- Refresh the README and API guides for the existing 6.9.x verification contract, including evidence review, search settings, editorial output, exact names, revision comparisons, media limits, and safe request recovery.
+- Synchronize package, lockfile, CLI and SDK metadata at 6.9.2.
+- No verification behavior, endpoint, or billing changes.
+
 ## 6.9.1
 
 - Keep the supplied name and case in the CLI. Remove alternate name suggestions from verification results.
@@ -9,12 +19,6 @@
 ## 6.8.0
 
 Added origin exclusion, timestamped revision comparisons, clear empty results and a terminal usage summary. JSON and quiet output remain scriptable.
-
-# Changelog
-
-All notable changes to this package are documented here.
-
-## Unreleased
 
 ## 6.7.0 - 2026-08-17
 

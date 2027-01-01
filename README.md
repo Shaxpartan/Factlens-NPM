@@ -8,7 +8,8 @@ The official Node.js, TypeScript SDK, and command-line interface for the FactLen
 
 FactLens exposes a focused runtime: **Verify**. Transcription, evidence retrieval, safety checks, and AI analysis remain internal verification stages rather than standalone provider commands.
 
-**Current package:** `6.7.0`  
+**Current package:** `6.9.2`
+
 **Runtime:** Node.js 18+
 
 ## Install
@@ -57,7 +58,7 @@ factlens doctor
 
 `config show` masks secrets. Environment variables override saved CLI credentials.
 
-## v6.7.0 runtime metadata
+## Runtime metadata
 
 Ordinary SDK calls remain source-compatible:
 
@@ -81,7 +82,7 @@ factlens verify "The Eiffel Tower is in Paris."
 factlens verify --file claim.txt
 ```
 
-A passage may contain multiple claims. Human output renders every successful claim separately and reports `failed_claims` independently when only part of a multi-claim request fails.
+For an already isolated factual statement, add `--single-claim` to skip extraction. For longer passages, FactLens can extract up to 100 distinct claims. Human output renders each completed claim and lists partial failures separately; in JSON, inspect `results`, `failed_claims` and `extraction_warning`. Split very long inputs into sections and check for omissions.
 
 ### Image/post verification
 
@@ -90,7 +91,7 @@ factlens verify --image screenshot.png
 factlens verify --image screenshot.webp --claim "Optional focus or guidance"
 ```
 
-Supported image files are PNG, JPEG, WebP, HEIC, and HEIF. The image claim is optional because FactLens can isolate the primary checkable claim from the image itself.
+Supported image files are PNG, JPEG/JPG, WebP, HEIC, and HEIF. The image claim is optional because FactLens can isolate the primary checkable claim from the image itself. Send actual image bytes, not a remote image URL; GIF, SVG, AVIF, BMP and TIFF are not supported. The API validates format, MIME, dimensions and size. Raw image bytes are not retained in the database or request audit.
 
 ### Audio/video and transcripts
 
@@ -160,6 +161,41 @@ Request-scoped verdict definitions, including colors, can be supplied from JSON:
 factlens verify "A claim" --verdicts-file verdicts.json
 ```
 
+### Evidence retrieval and editorial review
+
+Start with a single claim and its exact subject name:
+
+```bash
+factlens verify "The Moon is moving away from Earth" \
+  --single-claim --results-per-search 20 --search-depth deep \
+  --search-language en --output-token-limit 10000 --editorial --json
+```
+
+FactLens requires at least 10 distinct reviewed sources for a factual verdict. `reviewedSources` is the review list; `sources` contains the evidence actually cited. The requested search count is a maximum, not a promise of that many citations. Keep the original spelling and case of names; a different similarly named subject is not a match. An insufficient evidence verdict is not proof of falsity.
+
+Paid or approved API access can use saved per-key search settings or request overrides:
+
+| SDK / REST field | CLI option | Purpose |
+|---|---|---|
+| `single_claim` | `--single-claim` | Verify an isolated statement without extraction |
+| `results_per_search` | `--results-per-search N` | 10–100 results per query (default 10) |
+| `search_depth` | `--search-depth LEVEL` | lite, fast, deep |
+| `search_country`, `search_language` | `--search-country CODE`, `--search-language CODE` | Two-letter geographic and language hints |
+| `focus` | `--focus TYPE` | general, news, company, people, creators |
+| `time_range` | `--time-range PERIOD` | hour, day, week, month, year |
+| `safe_search` | `--safe-search LEVEL` | off, moderate, strict |
+| `include_domains` | `--include-domains LIST` | Up to 50 specified domains |
+| `full_content` | `--full-content` | Request expanded page content when available |
+| `output_token_limit` | `--output-token-limit N` | 256–33,000 tokens, default 10,000; provider limits apply |
+| `editorial` | `--editorial` | Review card, evidence excerpts, stance and uncertainty |
+| `minimum_publishers` | SDK / REST only | 1–5 independent supporting publishers; editorial default 2 |
+| `source_url` | `--source-url URL` | Exclude the original article from verification evidence |
+| `revision_check` | `--revision-file FILE` | Compare supplied revisions at a specified time |
+
+Company-focused searches are capped at 25 results. If focus conflicts with requested date or safety filters, general search may be used instead to retain those filters. Deeper review can take longer.
+
+Editorial review includes matched quotations and surrounding excerpts when available, and explains uncertainty and what new evidence could change the result. Syndicated wire releases marked `distributed_release` do not count as independent publishers. Publisher grouping is an estimate; editors should inspect original documents. Eligible accounts may receive `sourceHistory`; changing excerpts alone does not establish a correction. Custom catalogs should retain an UNVERIFIED or DEVELOPING fallback.
+
 ### Timing
 
 The old millisecond option remains backward compatible:
@@ -168,7 +204,7 @@ The old millisecond option remains backward compatible:
 factlens verify "A claim" --timeout 90000
 ```
 
-v6.7.0 continues to accept seconds:
+The CLI also accepts seconds:
 
 ```bash
 factlens verify "A claim" --timeout-seconds 90
@@ -182,7 +218,7 @@ factlens verify "A claim" --time-unit ms
 factlens verify "A claim" --time-unit s
 ```
 
-v6.7.0 consumes the API's additive `Server-Timing` contract. Default output shows **total client wall time** and **core verification time**. `--verbose` adds Auth/Config/Core/Post/Edge plus the approximate outside-network remainder; `--trace` adds safe HTTP/retry diagnostics. `response_time_ms` remains core verification time and is never relabeled as total server time.
+The SDK and CLI consume the API's `Server-Timing` contract. Default output shows **total client wall time** and **core verification time**. `--verbose` adds Auth/Config/Core/Post/Edge plus the approximate outside-network remainder; `--trace` adds safe HTTP/retry diagnostics. `response_time_ms` remains core verification time and is never relabeled as total server time.
 
 ### Output modes
 
@@ -221,7 +257,7 @@ factlens logs --limit 50 --endpoint verify
 factlens request REQUEST_ID
 ```
 
-v6.7.0 preserves the API-key customization contract through the public developer-token management API:
+Manage API-key customization through the public developer-token management API:
 
 ```bash
 factlens keys customization get KEY_ID --project PROJECT_ID
@@ -324,6 +360,29 @@ const transcriptResult = await factlens.verify({
 });
 ```
 
+### Evidence review in TypeScript
+
+```ts
+const result = await factlens.verify({
+  mode: "text",
+  claim: "The Moon is moving away from Earth.",
+  single_claim: true,
+  search_depth: "deep",
+  results_per_search: 20,
+  editorial: true,
+  minimum_publishers: 2,
+  output_token_limit: 10000,
+});
+
+for (const item of result.results ?? [result]) {
+  console.log(item.claim, item.verdictId, item.evidenceStrength);
+  console.log(item.reviewedSources, item.sources);
+}
+console.log(result.failed_claims, result.extraction_warning, result.usage);
+```
+
+See the [live API reference](https://api.factlens.pro/docs) for the full response contract and eligible search/customization controls.
+
 ### Request-scoped verdict colors
 
 ```ts
@@ -344,7 +403,7 @@ console.log(result.verdictId);
 console.log(result.verdictColor);
 ```
 
-For multi-claim responses, `result.results` contains independently verified results and each result can include its own `verdictColor`. `result.failed_claims` contains per-claim failures when other claims still succeed.
+For multi-claim responses, `result.results` contains independently verified results and each result can include its own `verdictColor`. `result.failed_claims` contains per-claim failures when other claims still succeed. The top-level verdict represents the first completed claim, not the entire passage. An `outcome: "no_claim"` response is not a verdict; inspect `message` and do not treat an empty result as true.
 
 ### Manage saved key customization
 
@@ -408,7 +467,38 @@ await factlens.verify(
 
 `timeout` remains milliseconds. `timeoutSeconds` is the seconds alternative. Supplying both is a configuration error. Progress timing uses a monotonic clock, so wall-clock adjustments cannot make elapsed time run backward.
 
-Verify automatically receives an `X-Request-ID` when one is not supplied. Automatic retries and `REQUEST_IN_PROGRESS` polling reuse it so an idempotent request is not executed twice.
+Verify automatically receives an `X-Request-ID` when one is not supplied. Reconnection and `REQUEST_IN_PROGRESS` polling reuse it. To reconnect from a new process, supply the original UUID using `requestId` or `--request-id UUID`. A changed input or fresh check requires a new UUID. The server owns idempotency and billing.
+
+## Time-aware corrections
+
+Exclude an article's own URL when checking that article:
+
+```bash
+factlens verify "The river rose by one metre" --source-url https://example.org/story
+factlens verify "Revenue was 1.208 billion" --revision-file revisions.json
+```
+
+Example `revisions.json` (illustrative values):
+
+```json
+{
+  "as_of": "2026-01-02T16:05:00+08:00",
+  "figure": "1.208 billion",
+  "unit": "CNY",
+  "revisions": [
+    {
+      "id": "rev2",
+      "received_at": "2026-01-02T16:04:55+08:00",
+      "publish_from": "2026-01-02T16:05:00+08:00",
+      "figure": "1208000000",
+      "unit": "CNY",
+      "url": "https://example.org/correction"
+    }
+  ]
+}
+```
+
+Specify timezone offsets; only revisions received and cleared by the as-of time qualify. The comparison uses the supplied figures; it does not authenticate source documents. Pass the same JSON object as `revision_check` using the SDK and read `comparison` when `outcome` is `revision_comparison`.
 
 ## SDK management
 
@@ -449,9 +539,9 @@ try {
 }
 ```
 
-`409 REQUEST_IN_PROGRESS` remains recoverable within the configured timeout. Ordinary validation/authentication/quota/billing/ownership/request-ID-conflict errors are not retried. Retryable network errors, `408`, `429`, and retryable `5xx` responses use the bounded retry budget.
+`409 REQUEST_IN_PROGRESS` remains recoverable within the configured timeout. Read-only GET requests retry transient failures within a bounded budget. Verify can reconnect after a transport interruption on the official FactLens gateway using the same request ID; it does not blindly re-submit failed billable POSTs or mutations. Validation, authentication, quota, billing and request-ID conflicts require appropriate caller action. A final verification-stage failure should be investigated before starting a fresh check.
 
-See [Errors and retries](docs/errors-and-retries.md).
+See [Errors and retries](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/errors-and-retries.md).
 
 ## Browser safety
 
@@ -469,48 +559,26 @@ Eligible free accounts receive 30 shared requests per UTC day. Paid API credits 
 | Throughput | 20/min shared | 60/min shared |
 | Purchased balance | — | Shared across all projects |
 
-Keys, logs, requests, and metrics remain project-attributed. Existing unused paid balances are migrated by the API backend; the SDK reads the resulting request-credit balance and does not perform local money conversion.
+Keys, logs, requests, and metrics remain project-attributed. Limits and credits are shared across an account, not multiplied by creating projects or keys. Runtime usage is available without performing a verification; inspect `usage.requests_charged` for actual metering, including media and no-claim/partial outcomes. Paid API credits are separate from FactLens Pro. Existing unused paid balances are migrated by the API backend; the SDK reads the resulting request-credit balance and does not perform local money conversion.
 
-See [Usage and limits](docs/usage-and-limits.md).
+See [Usage and limits](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/usage-and-limits.md).
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md)
-- [Authentication](docs/authentication.md)
-- [Runtime API](docs/runtime-api.md)
-- [Projects and keys](docs/projects-and-keys.md)
-- [Usage and limits](docs/usage-and-limits.md)
-- [Errors and retries](docs/errors-and-retries.md)
-- [TypeScript](docs/typescript.md)
-- [Publishing](docs/publishing.md)
+- [Getting started](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/getting-started.md)
+- [Authentication](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/authentication.md)
+- [Runtime API](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/runtime-api.md)
+- [Projects and keys](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/projects-and-keys.md)
+- [Usage and limits](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/usage-and-limits.md)
+- [Errors and retries](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/errors-and-retries.md)
+- [TypeScript](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/typescript.md)
+- [Publishing](https://github.com/Shaxpartan/Factlens-NPM/blob/main/docs/publishing.md)
 - Full HTTP documentation: `https://api.factlens.pro/docs`
 
 ## Security
 
-See [SECURITY.md](SECURITY.md). Never put live API keys, developer tokens, or sensitive request payloads in public issues.
+See [SECURITY.md](https://github.com/Shaxpartan/Factlens-NPM/blob/main/SECURITY.md). Never put live API keys, developer tokens, or sensitive request payloads in public issues.
 
 ## License
 
 MIT
-
-### 6.5.0 → 6.7.0
-
-No change is required for ordinary `client.verify()` callers. v6.7.0 adds `verifyDetailed()`, runtime timing metadata, conservative one-retry behavior for read-only GETs, AbortSignal support, richer safe errors, CLI `--trace`, and non-billable `factlens doctor`. Billable Verify POSTs and mutations are not automatically retried.
-
-## Evidence and corrections
-
-Use factlens verify "The river rose by one metre" --source-url https://example.org/story to exclude the original page from the evidence set. To check a figure against a supplied series, run factlens verify "Revenue was 1.208 billion" --revision-file revisions.json. Include offsets for all timestamps. The latest eligible document must have been received and cleared for publication. This compares supplied values only and does not authenticate the documents.
-
-    {"as_of":"2026-01-02T16:05:00+08:00","figure":"1.208 billion","unit":"CNY","revisions":[{"id":"rev2","received_at":"2026-01-02T16:04:55+08:00","publish_from":"2026-01-02T16:05:00+08:00","figure":"1208000000","unit":"CNY","url":"https://example.org/correction"}]}
-
-### Search depth
-
-Use `--results-per-search 20` or `results_per_search: 20` to request up to 20 results per query. The supported range is 10 to 100 and the default is 10. Unavailable, repeated and excluded sources can reduce the final citation count.
-
-## Evidence and search defaults
-
-For paid or approved API access, try the following command.
-
-    factlens verify "The Moon is moving away from Earth" --single-claim --results-per-search 20 --search-language en --output-token-limit 10000 --verbose
-
-Use --focus news, --time-range week, --safe-search strict, --search-country US, --include-domains nasa.gov,esa.int or --full-content as needed. A count is a ceiling. The JSON field reviewedSources contains the reviewed URLs. Only selected citations appear in sources. Names are case-sensitive. Verify the input spelling and inspect failed_claims and extraction_warning before using a long response. The default token limit is 10,000. Paid and approved accounts can request up to 33,000 tokens.
